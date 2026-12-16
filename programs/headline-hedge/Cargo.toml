@@ -1,0 +1,12 @@
+[package]
+name = "headline-hedge"
+version = "0.1.0"
+edition = "2021"
+description = "Headline Hedge core logic (round derivation + settlement), mirrored by web/game.js"
+license = "MIT"
+[lib]
+crate-type = ["cdylib", "rlib"]
+[dependencies]
+# On-chain build adds: anchor-lang + ephemeral-vrf-sdk (MagicBlock VRF).
+# Kept dependency-free here so the game logic compiles/tests anywhere;
+# see ANCHOR.md for the VRF request/callback wiring.

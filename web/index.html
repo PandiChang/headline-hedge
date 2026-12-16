@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Headline Hedge — 30-second market game</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:720px;margin:2rem auto;padding:0 1rem;line-height:1.5;background:#0e1220;color:#e8ecf4}
+  h1{font-size:1.6rem} .zh{color:#9aa7c2;font-size:.9em}
+  .warn{background:#2a2110;border:1px solid #e8a33d;border-radius:8px;padding:.8rem 1rem}
+  #headline{font-size:1.35rem;font-weight:700;background:#182040;border-radius:10px;padding:1.2rem;min-height:3.5rem}
+  button{padding:.7rem 1.4rem;margin:.4rem .4rem 0 0;cursor:pointer;font-size:1rem;border-radius:8px;border:1px solid #3a4670;background:#1c2650;color:#fff}
+  button:disabled{opacity:.4;cursor:default}
+  button.sel{background:#2a7;color:#fff}
+  #timer{font-size:1.2rem;font-weight:700}
+  table{border-collapse:collapse;margin-top:1rem} td,th{padding:.3rem .8rem;border-bottom:1px solid #2a3358;text-align:left}
+  #log{white-space:pre-wrap;background:#11162a;border-radius:8px;padding:1rem;min-height:5rem;font-family:monospace;font-size:.9rem}
+</style>
+</head>
+<body>
+<h1>📰 Headline Hedge</h1>
+<p>30 seconds, 6 absurd headlines. Each round you have 5 seconds: go
+<b>long</b> or <b>short</b>, pick leverage 1x/2x/3x, then the hidden market
+move is revealed. Streaks pay bonus points. Five bots trade against you.
+<span class="zh">30秒6条荒诞头条，每轮5秒选做多/做空+杠杆，连对有奖励，和5个机器人比分数。</span></p>
+<p class="warn">Guest mode: randomness is simulated locally in your browser.
+The on-chain build draws each headline/move from MagicBlock VRF on Solana
+devnet (request → callback) so it can't be predicted or re-rolled; no wallet
+or funds are needed to play this demo. <span class="zh">访客模式为本地模拟随机；链上版用 MagicBlock VRF 抽头条/涨跌，不可预测不可重掷。</span></p>
+
+<div id="headline">Press start — first headline drops immediately.</div>
+<p>Round <span id="round">0</span>/6 · Score <b id="score">0</b> · Streak 🔥<span id="streak">0</span>
+· <span id="timer"></span></p>
+<div>
+  <button id="startBtn">▶ Start game 开始</button>
+  <button id="longBtn" disabled>📈 LONG 做多</button>
+  <button id="shortBtn" disabled>📉 SHORT 做空</button>
+</div>
+<div>
+  Leverage 杠杆:
+  <button class="lev sel" data-lev="1">1x</button>
+  <button class="lev" data-lev="2">2x</button>
+  <button class="lev" data-lev="3">3x</button>
+</div>
+<h2>Leaderboard 排行榜</h2>
+<table id="board"><tr><th>Player</th><th>Score</th></tr></table>
+<h2>Round log</h2>
+<div id="log"></div>
+
+<script type="module">
+import { createGame, drawRound, playRound, leaderboard, isOver, ROUNDS, DECIDE_SECS } from "./game.js";
+const $ = id => document.getElementById(id);
+let game = null, leverage = 1, timerId = null, pending = null;
+
+// NOTE: guest-mode draw uses a local PRNG (simulated); headline shown, move hidden until settle.
+// The VRF build requests randomness when the round opens and settles in the
+// callback; the UI flow is identical.
+function log(m){ $("log").textContent += m + "\n"; }
+function renderBoard(){
+  $("board").innerHTML = "<tr><th>Player</th><th>Score</th></tr>" +
+    leaderboard(game).map(r => `<tr><td>${r.name}</td><td>${r.score}</td></tr>`).join("");
+}
+document.querySelectorAll(".lev").forEach(b => b.onclick = () => {
+  leverage = Number(b.dataset.lev);
+  document.querySelectorAll(".lev").forEach(x => x.classList.toggle("sel", x === b));
+});
+function openRound(){
+  if (isOver(game)) {
+    $("headline").textContent = "🏁 Game over! Final score " + game.score;
+    $("longBtn").disabled = $("shortBtn").disabled = true;
+    $("startBtn").disabled = false; $("timer").textContent = "";
+    log("final leaderboard: " + leaderboard(game).map(r => r.name + "=" + r.score).join(", "));
+    return;
+  }
+  const d = drawRound(game);
+  $("headline").textContent = "🗞️ “" + d.headline + "” — long or short?";
+  $("longBtn").disabled = $("shortBtn").disabled = false;
+  let left = DECIDE_SECS;
+  $("timer").textContent = "⏱ " + left + "s";
+  clearInterval(timerId);
+  timerId = setInterval(() => {
+    left -= 1;
+    $("timer").textContent = "⏱ " + Math.max(left, 0) + "s";
+    if (left <= 0) { clearInterval(timerId); settleRound(pending || (Math.random() < .5 ? "long" : "short")); }
+  }, 1000);
+}
+function settleRound(pick){
+  clearInterval(timerId); pending = null;
+  $("longBtn").disabled = $("shortBtn").disabled = true;
+  const e = playRound(game, pick, leverage);
+  $("headline").textContent = "“" + e.headline + "” → " + (e.movePct > 0 ? "+" : "") + e.movePct + "%";
+  $("round").textContent = e.round; $("score").textContent = game.score; $("streak").textContent = game.streak;
+  log(`R${e.round} ${e.headline} | move ${e.movePct}% | you ${pick} ${leverage}x -> ${e.points >= 0 ? "+" : ""}${e.points} (score ${game.score})`);
+  renderBoard();
+  setTimeout(openRound, 1600);
+}
+$("longBtn").onclick = () => settleRound("long");
+$("shortBtn").onclick = () => settleRound("short");
+$("startBtn").onclick = () => {
+  game = createGame(Math.random);
+  $("log").textContent = ""; $("round").textContent = 0; $("score").textContent = 0; $("streak").textContent = 0;
+  $("startBtn").disabled = true; renderBoard(); openRound();
+};
+</script>
+</body>
+</html>
